@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsPilot</title>
+<style>
+  :root { --ink:#17231f; --soft:#56655f; --line:#cfd8d2; --paper:#f4f6f1; --card:#fff; --mark:#ffe58a; --act:#0b5d4b; color-scheme:light }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--paper); color:var(--ink); font:17px/1.55 Georgia,"Times New Roman",serif }
+  main { max-width:760px; margin:0 auto; padding:9vh 20px 60px }
+  h1 { font-size:clamp(28px,5vw,42px); line-height:1.1; margin:0 0 24px; letter-spacing:-.02em; text-wrap:balance }
+  form { display:flex; gap:10px }
+  input, button { font:inherit; padding:13px 16px; border-radius:6px; min-width:0 }
+  input { flex:1; border:1px solid var(--soft); background:var(--card); color:inherit }
+  button { border:0; background:var(--act); color:#fff; cursor:pointer }
+  button:disabled { opacity:.55; cursor:progress }
+  :focus-visible { outline:3px solid var(--act); outline-offset:2px }
+  #out { margin-top:34px }
+  .claim { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:18px 20px; margin:0 0 12px }
+  .claim p { margin:0 0 10px; font-size:19px }
+  .claim q, mark { background:var(--mark); padding:1px 3px; quotes:none; color:var(--ink) }
+  .src { font:13px ui-monospace,Menlo,Consolas,monospace; color:var(--soft); overflow-wrap:anywhere }
+  .note { color:var(--soft) }
+  pre { white-space:pre-wrap; font:inherit; margin:8px 0 0 }
+</style>
+<main>
+  <h1>Ask the handbook. See the line it came from.</h1>
+  <form><input name="q" aria-label="Question" placeholder="How long do refunds take?" maxlength="1000" required autofocus><button>Ask</button></form>
+  <div id="out" aria-live="polite"></div>
+</main>
+<script>
+const form = document.querySelector('form'), out = document.querySelector('#out'), button = form.querySelector('button');
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls || '', textContent: text || ''});
+function card(source, body) { const c = el('div', 'claim'); c.append(...body, el('div', 'src', source)); return c; }
+form.onsubmit = async event => {
+  event.preventDefault();
+  button.disabled = true;
+  out.replaceChildren(el('p', 'note', 'Reading the documents…'));
+  try {
+    const reply = await fetch('/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: form.q.value})});
+    const data = await reply.json();
+    if (!reply.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'That question could not be read.');
+    out.replaceChildren();
+    if (data.status === 'answered') {
+      for (const c of data.claims) out.append(card(c.source, [el('p', '', c.text), el('q', '', c.quote)]));
+    } else {
+      out.append(el('p', '', data.answer));
+      if (data.status === 'passages_only') for (const p of data.passages) out.append(card(p.source, [el('pre', '', p.text)]));
+    }
+    if (data.withheld) out.append(el('p', 'note', `${data.withheld} statement(s) left out because the documents don't back them.`));
+  } catch (error) {
+    out.replaceChildren(el('p', '', error.message || 'The server did not answer.'));
+  }
+  button.disabled = false;
+};
+</script>
+</html>

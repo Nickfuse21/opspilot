@@ -1,7 +1,6 @@
 """Ingestion pipeline: load -> chunk -> embed -> store.
 
-This file builds the searchable index OpsPilot answers from. We build it one
-function at a time. Piece 1 below just loads documents off disk.
+This file builds the searchable index OpsPilot answers from.
 """
 
 from pathlib import Path
@@ -60,7 +59,7 @@ def chunk_documents(documents: list[dict]) -> list[dict]:
 
 
 def build_index(chunks: list[dict]) -> int:
-    """Embed every chunk and store it in a persistent Chroma collection.
+    """Make the persistent Chroma collection hold exactly these chunks.
 
     Each stored record holds: the vector (for searching), the text (to feed the
     LLM later), the source filename (for citations), and a unique id.
@@ -72,6 +71,15 @@ def build_index(chunks: list[dict]) -> int:
         name=config.CHROMA_COLLECTION,
         metadata={"hnsw:space": "cosine"},  # rank results by cosine similarity
     )
+
+    # Upserting alone would leave behind the chunks of a deleted document, and the tail
+    # of a shortened one, and answers would go on citing text that is no longer there.
+    current = {c["id"] for c in chunks}
+    stale = [i for i in collection.get(include=[])["ids"] if i not in current]
+    if stale:
+        collection.delete(ids=stale)
+    if not chunks:
+        return 0
 
     embeddings = embed_texts([c["text"] for c in chunks])  # all chunks at once (GPU)
 
@@ -85,12 +93,13 @@ def build_index(chunks: list[dict]) -> int:
     return collection.count()
 
 
-def ingest() -> None:
-    """Run the full pipeline: load -> chunk -> embed -> store."""
+def ingest() -> int:
+    """Run the full pipeline: load -> chunk -> embed -> store. Returns the chunk count."""
     docs = load_documents()
     chunks = chunk_documents(docs)
     total = build_index(chunks)
-    print(f"Indexed {len(chunks)} chunks ({total} total in collection) into {config.CHROMA_DIR}")
+    print(f"Indexed {total} passages from {len(docs)} documents into {config.CHROMA_DIR}")
+    return total
 
 
 if __name__ == "__main__":

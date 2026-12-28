@@ -6,16 +6,21 @@ different models aren't comparable, so this shared source prevents a subtle bug.
 """
 
 from functools import lru_cache
-
-from sentence_transformers import SentenceTransformer
+from typing import TYPE_CHECKING
 
 from opspilot import config
 
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
+
 
 @lru_cache(maxsize=1)
-def get_embedding_model() -> SentenceTransformer:
+def get_embedding_model() -> "SentenceTransformer":
     """Load the embedding model once and reuse it (lru_cache = load on first call,
-    return the same object every time after). Runs on the GPU per config."""
+    return the same object every time after). device=None picks the GPU if there is one."""
+    # Imported here because it pulls in torch, which takes seconds to load.
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(config.EMBEDDING_MODEL, device=config.EMBEDDING_DEVICE)
 
 
